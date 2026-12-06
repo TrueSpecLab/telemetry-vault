@@ -1,0 +1,39 @@
+TrueSpec Lab v6.4.1 — standalone port validation
+No actual Teensyduino compiler/linker or hardware test was available.
+
+$ python -m unittest discover -s tests -v
+test_fault_report (test_v641.Tests.test_fault_report) ... ok
+test_old_fault_frame_recognised (test_v641.Tests.test_old_fault_frame_recognised) ... ok
+test_reject (test_v641.Tests.test_reject) ... ok
+test_source (test_v641.Tests.test_source) ... ok
+test_valid (test_v641.Tests.test_valid) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.708s
+
+OK
+
+$ g++ -std=c++11 -Wall -Wextra -pedantic tests/test_idle.cpp
+PASS actual IdlePolicy assertions
+
+$ python tests/compile_mock.py
+PASS Cortex-M7 mock object compile: gate=0, TrueSpecLab_Teensy40_v6_4_1.ino
+PASS Cortex-M7 mock object compile: gate=0, LowPowerController.cpp
+PASS Cortex-M7 mock object compile: gate=0, RetentionStop.cpp
+PASS Cortex-M7 mock object compile: gate=1, TrueSpecLab_Teensy40_v6_4_1.ino
+PASS Cortex-M7 mock object compile: gate=1, LowPowerController.cpp
+PASS Cortex-M7 mock object compile: gate=1, RetentionStop.cpp
+No actual Teensyduino linking or hardware validation performed.
+
+$ python tools/analyze_v641.py --allow-isolated-marker-gaps --output-dir /tmp/v641_baseline /mnt/data/v640_A1.csv
+
+/mnt/data/v640_A1.csv: 90001 rows; 0 missing digital; 27 ambiguous
+  Markers D4=4 D0=4 D5=4 D7=4; D0 reconstructions=0
+  Boot signature: gated
+  {'cycle': 1, 'gate_mode': 1, 'completed': True, 'active_start_ms': 1103.0, 'call_start_ms': 6102.0, 'wfi_start_ms': 6106.0, 'wfi_end_or_capture_boundary_ms': 28204.0, 'observed_sleep_ms': 22098.0, 'release_to_call_ms': 4999.0, 'd1_fall_ms': 28200.0, 'button_to_return_ms': 4.0, 'restore_ms': 5.0, 'sleep_median_mA': 22.420225, 'sleep_mean_mA': 22.5721506931352}
+  {'cycle': 2, 'gate_mode': 1, 'completed': True, 'active_start_ms': 28209.0, 'call_start_ms': 42109.0, 'wfi_start_ms': 42112.0, 'wfi_end_or_capture_boundary_ms': 53785.0, 'observed_sleep_ms': 11673.0, 'release_to_call_ms': 5000.0, 'd1_fall_ms': 53783.0, 'button_to_return_ms': 2.0, 'restore_ms': 5.0, 'sleep_median_mA': 22.45327, 'sleep_mean_mA': 22.62223339520542}
+  {'cycle': 3, 'gate_mode': 1, 'completed': True, 'active_start_ms': 53790.0, 'call_start_ms': 63227.0, 'wfi_start_ms': 63230.0, 'wfi_end_or_capture_boundary_ms': 69219.0, 'observed_sleep_ms': 5989.0, 'release_to_call_ms': 5000.0, 'd1_fall_ms': 69216.0, 'button_to_return_ms': 3.0, 'restore_ms': 5.0, 'sleep_median_mA': 22.477211, 'sleep_mean_mA': 22.65612323022817}
+  {'cycle': 4, 'gate_mode': 1, 'completed': False, 'active_start_ms': 69224.0, 'call_start_ms': 76776.0, 'wfi_start_ms': 76780.0, 'wfi_end_or_capture_boundary_ms': 90001.0, 'observed_sleep_ms': 13221.0, 'release_to_call_ms': 4999.0, 'd1_fall_ms': None, 'button_to_return_ms': None, 'restore_ms': None, 'sleep_median_mA': 22.463746, 'sleep_mean_mA': 22.63401092930916}
+PASS — repeated GPIO wake, held-button active and five-second return to STOP; final sleep remains open
+
+PASS decoded historical cycle CSV byte-identical to v6.4.0 output
