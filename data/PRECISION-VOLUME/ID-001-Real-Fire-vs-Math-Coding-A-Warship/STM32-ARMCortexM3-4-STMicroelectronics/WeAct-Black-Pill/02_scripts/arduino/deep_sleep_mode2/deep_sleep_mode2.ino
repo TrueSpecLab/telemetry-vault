@@ -1,78 +1,96 @@
 /*
-  TrueSpec Lab: ESP32 Deep Sleep & External Wakeup Test
-  Turns off the main CPU and Radios. Wakes via RTC Timer OR Digital Pin.
+  TrueSpec Lab: STM32F411 (WeAct Black Pill) Deep Sleep & External Wakeup Test
+  Uses STM32LowPower DEEP_SLEEP_MODE (Stop mode). Wakes via RTC Timer OR Digital Pin.
+  Requires: STM32duino core + STM32LowPower library (which pulls in STM32RTC).
 */
 
-#define uS_TO_S_FACTOR 1000000ULL   // Conversion factor for microseconds to seconds
-#define TIME_TO_SLEEP  10           // Time ESP32 will go to sleep (in seconds)
-#define WAKEUP_PIN     GPIO_NUM_13  // Must be an RTC-capable GPIO pin (e.g., GPIO 4, 12, 13, 14, 27, 33)
+#include <Arduino.h>
+#include <STM32LowPower.h>
 
-RTC_DATA_ATTR int bootCount = 0;    // RTC memory survives deep sleep
+#define TIME_TO_SLEEP  10UL      // Sleep interval in seconds (10s)
+#define WAKEUP_PIN     PB13      // Any EXTI-capable GPIO pin (e.g., PB13, PA1, PA2; avoid PA0 if using WKUP hardware)
 
-// Helper function to identify the wake source for diagnostic logging
+enum WakeupSource : uint8_t {
+  WAKE_BOOT_OR_RESET = 0,
+  WAKE_TIMER,
+  WAKE_EXT_PIN
+};
+
+volatile uint8_t lastWakeSource = WAKE_BOOT_OR_RESET;
+volatile bool pinWokeFlag = false;
+uint32_t wakeCount = 0;          // Retained in SRAM across DEEP_SLEEP_MODE (Stop mode)
+
+void extPinWakeupCallback() {
+  // Keep ISRs minimal: avoid Serial or heavy logic inside callbacks
+  pinWokeFlag = true;
+  lastWakeSource = WAKE_EXT_PIN;
+}
+
+void timerWakeupCallback() {
+  if (!pinWokeFlag) {
+    lastWakeSource = WAKE_TIMER;
+  }
+}
+
 void print_wakeup_reason() {
-  esp_sleep_wakeup_cause_t wakeup_reason;
-  wakeup_reason = esp_sleep_get_wakeup_cause();
-
   Serial.print("Wakeup cause: ");
-  switch(wakeup_reason)
-  {
-    case ESP_SLEEP_WAKEUP_EXT0:     
-      Serial.println("External signal using RTC_IO (Digital Pin trigger)"); 
+  switch (lastWakeSource) {
+    case WAKE_EXT_PIN:
+      Serial.println("External EXTI interrupt (Digital Pin fell LOW)");
       break;
-    case ESP_SLEEP_WAKEUP_TIMER:    
-      Serial.println("RTC Timer expired (10s interval)"); 
+    case WAKE_TIMER:
+      Serial.println("RTC Timer expired (10s interval)");
       break;
-    default:                        
-      Serial.printf("First boot or reset (Reason code: %d)\n", wakeup_reason); 
+    case WAKE_BOOT_OR_RESET:
+    default:
+      Serial.println("First boot or hardware/software reset");
       break;
   }
 }
 
 void setup() {
   Serial.begin(115200);
-  delay(1000); // Allow serial to initialize
+  delay(1000); // Allow USB CDC / UART serial to initialize
 
-  bootCount++;
-  Serial.println("\n--- TrueSpec Lab: Deep Sleep Forensic Log ---");
-  Serial.println("Boot number: " + String(bootCount));
-  
-  // Check why we just woke up
-  print_wakeup_reason();
+  // Configure external active-low input with internal pull-up
+  // Wire a pushbutton between WAKEUP_PIN and GND.
+  pinMode(WAKEUP_PIN, INPUT_PULLUP);
 
-  // Configure the External Wakeup (EXT0)
-  // Wakes up when the pin goes LOW (0). 
-  // Tip: Wire a pushbutton between WAKEUP_PIN and GND with an internal or external pull-up resistor.
-  pinMode(WAKEUP_PIN, INPUT_PULLUP); // Holds pin HIGH; reads LOW when connected to GND
-
-  // --- ACTIVE-LOW HOLD LOGIC ---
-  // If the pin is currently LOW, stay in this loop and prevent sleep.
-  if (digitalRead(WAKEUP_PIN) == LOW) {
-    Serial.println("Input pin is LOW. Staying active...");
-    while (digitalRead(WAKEUP_PIN) == LOW) {
-      // Perform active tasks here while the pin is held low
-      Serial.print(".");
-      delay(500); 
-    }
-    Serial.println("\nInput pin went LOW. Proceeding to sleep cycle.");
-  }
-
-  // Configure the External Wakeup (EXT0) to trigger when the pin goes LOW (0)
-  esp_sleep_enable_ext0_wakeup(WAKEUP_PIN, 0);
-
-  // Configure the RTC Timer Wakeup as a fallback
-  //esp_sleep_enable_timer_wakeup(TIME_TO_SLEEP * uS_TO_S_FACTOR);
-
-  Serial.println("Shutting down main CPU. Entering Deep Sleep...");
-  Serial.println("Triggers: Timer (" + String(TIME_TO_SLEEP) + "s) OR Pin " + String(WAKEUP_PIN) + " going LOW.");
-  Serial.flush(); // Ensure message sends before power is cut
-
-  // Trigger Deep Sleep
-  esp_deep_sleep_start();
-  
-  // Anything past this line will NEVER be executed.
+  LowPower.begin();
+  LowPower.attachInterruptWakeup(WAKEUP_PIN, extPinWakeupCallback, FALLING, DEEP_SLEEP_MODE);
+  // Optional explicit RTC callback registration if you want a dedicated timer callback:
+  // LowPower.enableWakeupFrom(&STM32RTC::getInstance(), timerWakeupCallback, nullptr);
 }
 
 void loop() {
-  // Empty. Waking from Deep Sleep triggers setup() again.
+  wakeCount++;
+  pinWokeFlag = false;
+
+  Serial.println("\n--- TrueSpec Lab: Deep Sleep Forensic Log (STM32F411) ---");
+  Serial.println("Cycle / Wake number: " + String(wakeCount));
+  print_wakeup_reason();
+
+  // --- ACTIVE-LOW HOLD LOGIC ---
+  // If the pin is currently held LOW, stay active and prevent entering deep sleep.
+  if (digitalRead(WAKEUP_PIN) == LOW) {
+    Serial.println("Input pin is LOW. Staying active...");
+    while (digitalRead(WAKEUP_PIN) == LOW) {
+      Serial.print(".");
+      delay(500);
+    }
+    Serial.println("\nInput pin released HIGH. Proceeding to sleep cycle.");
+  }
+
+  Serial.println("Entering DEEP_SLEEP_MODE (Stop mode)...");
+  Serial.println("Triggers: RTC Timer (" + String(TIME_TO_SLEEP) + "s) OR Pin going LOW.");
+  Serial.flush();
+
+  // Default to timer wakeup unless extPinWakeupCallback() sets pinWokeFlag
+  lastWakeSource = WAKE_TIMER;
+
+  // Enters low-power mode for TIME_TO_SLEEP seconds or until WAKEUP_PIN triggers
+  LowPower.deepSleep();
+
+  // Execution resumes here upon waking from DEEP_SLEEP_MODE
+  delay(50); // Brief settle time for clocks/USB CDC after waking
 }

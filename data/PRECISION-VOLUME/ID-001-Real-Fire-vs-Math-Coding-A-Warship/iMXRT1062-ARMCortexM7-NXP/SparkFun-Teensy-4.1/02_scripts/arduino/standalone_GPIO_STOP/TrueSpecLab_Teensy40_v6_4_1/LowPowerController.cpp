@@ -9,8 +9,8 @@
 #include "LowPowerController.h"
 #include "RetentionStop.h"
 #include "StopDiagnostics.h"
-#if !defined(__IMXRT1062__) || !defined(ARDUINO_TEENSY40)
-#error "Select Teensy 4.0"
+#if !defined(__IMXRT1062__) || !defined(ARDUINO_TEENSY41)
+#error "Select Teensy 4.1"
 #endif
 // Versioned fault packets; success markers deliberately retain the v6.4.0 format.
 static constexpr uint32_t ID = 0x54536410u | TSL_GATE_UNUSED;
